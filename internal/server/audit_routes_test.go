@@ -26,7 +26,6 @@ import (
 	"github.com/mr-karan/logchef/internal/config"
 	"github.com/mr-karan/logchef/internal/oauth"
 	"github.com/mr-karan/logchef/internal/store"
-	"github.com/mr-karan/logchef/internal/store/sqlite"
 	"github.com/mr-karan/logchef/pkg/models"
 )
 
@@ -125,7 +124,7 @@ func TestEveryMutatingRouteHasAnAuditDecision(t *testing.T) {
 type auditRouteEnv struct {
 	t      *testing.T
 	s      *Server
-	db     *sqlite.DB
+	db     store.Store
 	logs   *syncLogBuffer
 	admin  *models.User
 	cookie *http.Cookie
@@ -135,7 +134,7 @@ type auditRouteEnv struct {
 // starts. opts.SQLite is the store the server and its recorder use; db is
 // the database under it.
 type auditEnvSetup struct {
-	db   *sqlite.DB
+	db   store.Store
 	logs *syncLogBuffer
 	opts ServerOptions
 	// logAudit makes the recorder write each event's log line to logs.
@@ -146,7 +145,7 @@ type auditEnvSetup struct {
 type auditEnvOption func(*auditEnvSetup)
 
 // withAuditStore makes the server and its recorder use wrap(db).
-func withAuditStore(wrap func(*sqlite.DB) store.Store) auditEnvOption {
+func withAuditStore(wrap func(store.Store) store.Store) auditEnvOption {
 	return func(s *auditEnvSetup) { s.opts.SQLite = wrap(s.db) }
 }
 
@@ -161,9 +160,15 @@ func withConfig(change func(*config.Config)) auditEnvOption {
 	return func(s *auditEnvSetup) { change(s.opts.Config) }
 }
 
+// newAuditRouteEnv starts a server on SQLite.
 func newAuditRouteEnv(t *testing.T, options ...auditEnvOption) *auditRouteEnv {
 	t.Helper()
-	db := newServerTestDB(t)
+	return newAuditRouteEnvOn(t, newServerTestDB(t), options...)
+}
+
+// newAuditRouteEnvOn starts a server on db.
+func newAuditRouteEnvOn(t *testing.T, db store.Store, options ...auditEnvOption) *auditRouteEnv {
+	t.Helper()
 	logs := &syncLogBuffer{}
 	setup := &auditEnvSetup{db: db, logs: logs, opts: ServerOptions{
 		Config: &config.Config{Auth: config.AuthConfig{
@@ -179,7 +184,8 @@ func newAuditRouteEnv(t *testing.T, options ...auditEnvOption) *auditRouteEnv {
 	setup.opts.Audit = testAuditRecorder(t, setup.opts.SQLite)
 	if setup.logAudit {
 		setup.opts.Audit = audit.New(audit.Options{
-			Store:     strictAuditStore{AuditStore: setup.opts.SQLite, t: t},
+			Store:     setup.opts.SQLite,
+			Inspect:   strictAuditInspect(t),
 			Logger:    slog.New(slog.NewJSONHandler(logs, nil)),
 			LogEvents: true,
 		})
@@ -496,7 +502,7 @@ func TestAuditSetRecordsChanges(t *testing.T) {
 	}
 }
 
-// strictAuditStore must flag an unstaged success, so a forgotten staging line
+// strictAuditInspect must flag an unstaged success, so a forgotten staging line
 // fails the handler tests.
 func TestStrictAuditStoreFlagsUnstagedEvents(t *testing.T) {
 	t.Parallel()
