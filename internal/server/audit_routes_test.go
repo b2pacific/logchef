@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -122,12 +123,15 @@ func TestEveryMutatingRouteHasAnAuditDecision(t *testing.T) {
 }
 
 type auditRouteEnv struct {
-	t      *testing.T
-	s      *Server
-	db     store.Store
-	logs   *syncLogBuffer
-	admin  *models.User
-	cookie *http.Cookie
+	t  *testing.T
+	s  *Server
+	db store.Store
+	// raw and backend name the database, set by runTxAuditCases.
+	raw     *sql.DB
+	backend string
+	logs    *syncLogBuffer
+	admin   *models.User
+	cookie  *http.Cookie
 }
 
 // auditEnvSetup is what an auditEnvOption may change before the server
