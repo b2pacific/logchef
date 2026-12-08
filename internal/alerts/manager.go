@@ -89,7 +89,9 @@ func (m *Manager) kickDrain(ctx context.Context) {
 // notification per closed group that was announced and that no silence mutes
 // now, in the same transaction; see episodeCloser. It returns
 // models.ErrNotFound when nothing is open.
-func (m *Manager) ManualResolve(ctx context.Context, alertID models.AlertID, groupKey *string, message string) error {
+//
+// record, when set, runs last in the transaction that closes the groups.
+func (m *Manager) ManualResolve(ctx context.Context, alertID models.AlertID, groupKey *string, message string, record func(tx store.StoreOps) error) error {
 	alert, err := m.db.GetAlert(ctx, alertID)
 	if err != nil {
 		return fmt.Errorf("failed to get alert: %w", err)
@@ -127,6 +129,9 @@ func (m *Manager) ManualResolve(ctx context.Context, alertID models.AlertID, gro
 			if err := c.closed(ctx, tx, entry, announced); err != nil {
 				return err
 			}
+		}
+		if record != nil {
+			return record(tx)
 		}
 		return nil
 	})
